@@ -71,10 +71,12 @@ token lands in the keychain.
 ## Runtime writes
 
 Postal rewrites `config.toml` itself (Settings, `postal login`, signature
-edits), so the module writes a regular file through `xdg.configFile`, not a
-store symlink: the file stays writable, and the next `home-manager switch`
-restores the declared content over runtime edits. The rendered file carries a
-two-line header saying so.
+edits, and every sign-in of a `provider = "other"` Account), by renaming a new
+file over the old one, which replaces the store symlink `xdg.configFile`
+leaves there. The module sets `force = true` on it, so the next
+`home-manager switch` puts the declared file back over runtime edits instead
+of aborting on a file in the way. The rendered file carries a two-line header
+saying so.
 
 ## The check
 
