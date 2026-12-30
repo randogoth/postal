@@ -303,7 +303,12 @@ in
   } // lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
 
-    xdg.configFile."postal/config.toml".text = configText;
+    # A sign-in or Settings change renames a new config.toml over this link;
+    # force lets the next switch put the link back instead of aborting.
+    xdg.configFile."postal/config.toml" = {
+      text = configText;
+      force = true;
+    };
 
     # home.file symlinks into the store, whose 0444 mode postal's secret
     # check refuses, so secrets are copied at activation with mode 0600.
