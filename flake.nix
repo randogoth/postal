@@ -90,7 +90,7 @@
         pkgs:
         let
           postal = packageFor pkgs;
-          hm = home-manager.lib.homeManagerConfiguration {
+          hmWith = programsPostal: home-manager.lib.homeManagerConfiguration {
             inherit pkgs;
             modules = [
               self.homeManagerModules.postal
@@ -98,43 +98,65 @@
                 home.username = "postal-check";
                 home.homeDirectory = "/home/postal-check";
                 home.stateVersion = "25.11";
-                programs.postal = {
-                  enable = true;
-                  settings = {
-                    icons = "nerd";
-                    notify = "always";
-                    sendDelay = 5;
-                    secrets.store = "file";
-                    smtp = {
-                      host = "smtp.example.com";
-                      port = 587;
-                      tls = true;
-                      starttls = true;
-                    };
-                  };
-                  accounts = [
-                    {
-                      email = "me@example.com";
-                      provider = "other";
-                      secretFile = ./nix/fixtures/secret;
-                      imap = {
-                        host = "imap.example.com";
-                        port = 993;
-                        tls = true;
-                      };
-                    }
-                    {
-                      email = "work@example.org";
-                      provider = "google";
-                      name = "Me At Work";
-                      signature = "Me";
-                    }
-                  ];
+                programs.postal = programsPostal;
+              }
+            ];
+          };
+          hm = hmWith {
+            enable = true;
+            settings = {
+              icons = "nerd";
+              notify = "always";
+              sendDelay = 5;
+              secrets.store = "file";
+              smtp = {
+                host = "smtp.example.com";
+                port = 587;
+                tls = true;
+                starttls = true;
+              };
+            };
+            accounts = [
+              {
+                email = "me@example.com";
+                provider = "other";
+                secretFile = ./nix/fixtures/secret;
+                imap = {
+                  host = "imap.example.com";
+                  port = 993;
+                  tls = true;
+                };
+              }
+              {
+                email = "work@example.org";
+                provider = "google";
+                name = "Me At Work";
+                signature = "Me";
+              }
+            ];
+          };
+          # No settings at all: the keychain default most users run.
+          minimal = hmWith {
+            enable = true;
+            accounts = [
+              {
+                email = "me@example.com";
+                provider = "other";
+                imap = {
+                  host = "imap.example.com";
+                  port = 993;
+                  tls = true;
+                };
+                smtp = {
+                  host = "smtp.example.com";
+                  port = 465;
+                  tls = true;
                 };
               }
             ];
           };
           rendered = hm.config.xdg.configFile."postal/config.toml".text;
+          renderedMinimal = minimal.config.xdg.configFile."postal/config.toml".text;
           activation = "${hm.config.home.activationPackage}/activate";
         in
         {
@@ -170,6 +192,15 @@
             fi
             grep -q 'config.toml' bad.out
             grep -q 'colour' bad.out
+            cp ${pkgs.writeText "config.toml" renderedMinimal} "$XDG_CONFIG_HOME/postal/config.toml"
+            chmod 600 "$XDG_CONFIG_HOME/postal/config.toml"
+            if grep -q '^\[secrets\]$' "$XDG_CONFIG_HOME/postal/config.toml"; then
+              echo "no secretFile and no store: [secrets] must stay out" >&2; exit 1
+            fi
+            if ${postal}/bin/postal --json message list > minimal.out 2>&1; then
+              echo "expected the uninitialized Cache to fail" >&2; exit 1
+            fi
+            grep -q 'Cache not ready' minimal.out
             touch "$out"
           '';
         }
