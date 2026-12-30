@@ -179,11 +179,15 @@ let
   # options default to null, so tables go through this.
   orEmpty = v: if v == null then { } else v;
 
+  declaredStore = (orEmpty cfg.settings.secrets).store or null;
+
   secretsStore =
-    let
-      declared = (orEmpty cfg.settings.secrets).store;
-    in
-    if declared != null then declared else if lib.any (a: a.secretFile != null) cfg.accounts then "file" else null;
+    if declaredStore != null then
+      declaredStore
+    else if lib.any (a: a.secretFile != null) cfg.accounts then
+      "file"
+    else
+      null;
 
   topEntries =
     lib.optional hasFirst { name = "email"; value = first.email; }
@@ -296,7 +300,7 @@ in
       {
         assertion =
           !(lib.any (a: a.secretFile != null) cfg.accounts)
-          || (orEmpty cfg.settings.secrets).store != "keychain";
+          || declaredStore != "keychain";
         message = "programs.postal: secretFile needs secrets.store = \"file\"; the keychain cannot read a declared file.";
       }
     ];
