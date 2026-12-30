@@ -98,9 +98,10 @@ let
         default = null;
         description = ''
           A file holding the account's secret (app password or OAuth refresh
-          token), e.g. a decrypted sops-nix secret — never a Nix string, which
-          the store makes world-readable. Copied to postal/secrets/<email>
-          with mode 0600. Needs secrets.store = "file".
+          token), e.g. a decrypted sops-nix secret, given as a path string:
+          a path literal inside a flake already sits in the world-readable
+          store. Copied to postal/secrets/<email> with mode 0600 at
+          activation. Needs secrets.store = "file".
         '';
       };
     };
@@ -268,6 +269,13 @@ in
       '';
     };
 
+    configFile = mkOption {
+      type = types.package;
+      internal = true;
+      readOnly = true;
+      description = "The rendered config.toml that activation copies into place.";
+    };
+
     mailto = mkOption {
       type = types.submodule {
         options.enable = mkOption {
@@ -307,17 +315,17 @@ in
   } // lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
 
-    # A sign-in or Settings change renames a new config.toml over this link;
-    # force lets the next switch put the link back instead of aborting.
-    xdg.configFile."postal/config.toml" = {
-      text = configText;
-      force = true;
-    };
+    programs.postal.configFile = pkgs.writeText "postal-config.toml" configText;
 
-    # home.file symlinks into the store, whose 0444 mode postal's secret
-    # check refuses, so secrets are copied at activation with mode 0600.
-    home.activation."postal-secrets" = lib.hm.dag.entryAfter [ "linkGeneration" ] (
-      lib.concatMapStringsSep "\n"
+    # Copies, not xdg.configFile links: postal writes config.toml through a
+    # link into the read-only store, and refuses a 0444 secret.
+    home.activation.postal = lib.hm.dag.entryAfter [ "linkGeneration" ] (
+      ''
+        config="${config.xdg.configHome}/postal/config.toml"
+        run rm -f "$config"
+        run install -Dm644 ${cfg.configFile} "$config"
+      ''
+      + lib.concatMapStrings
         (a: ''
           dest="${config.xdg.configHome}/postal/secrets/${lib.toLower a.email}"
           run rm -f "$dest"

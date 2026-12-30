@@ -157,29 +157,30 @@
               }
             ];
           };
-          rendered = hm.config.xdg.configFile."postal/config.toml".text;
-          renderedMinimal = minimal.config.xdg.configFile."postal/config.toml".text;
           # Our activation entry alone, run against a scratch home: the full
           # activate script needs a Nix profile the sandbox does not have.
           activate = home: hm': pkgs.writeShellScript "postal-activation" ''
             run() { "$@"; }
-            ${lib.replaceStrings [ "/home/postal-check" ] [ home ] hm'.config.home.activation."postal-secrets".data}
+            ${lib.replaceStrings [ "/home/postal-check" ] [ home ] hm'.config.home.activation.postal.data}
           '';
         in
         {
           inherit postal;
-          # The rendered config.toml must parse with postal's own
-          # deny_unknown_fields loader, and the secret must land at 0600.
+          # Activation must leave a writable config.toml that postal's own
+          # deny_unknown_fields loader parses, and the secret at 0600.
           home-manager-module = pkgs.runCommand "postal-home-manager-module-check" { } ''
             export HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/home/.config" XDG_CACHE_HOME="$TMPDIR/home/.cache" XDG_STATE_HOME="$TMPDIR/home/.local/state" XDG_DATA_HOME="$TMPDIR/home/.local/share"
             mkdir -p "$HOME"
             echo postal-flake-check-token > "$HOME/secret"
+            # A link from an older generation, as a switch from one leaves.
+            mkdir -p "$XDG_CONFIG_HOME/postal"
+            ln -s /nonexistent/config.toml "$XDG_CONFIG_HOME/postal/config.toml"
             ${activate "$TMPDIR/home" hm}
             secret="$XDG_CONFIG_HOME/postal/secrets/me@example.com"
             test "$(stat -c %a "$secret")" = 600
             cmp "$HOME/secret" "$secret"
-            cp ${pkgs.writeText "config.toml" rendered} "$XDG_CONFIG_HOME/postal/config.toml"
-            chmod 600 "$XDG_CONFIG_HOME/postal/config.toml"
+            test ! -L "$XDG_CONFIG_HOME/postal/config.toml"
+            test "$(stat -c %a "$XDG_CONFIG_HOME/postal/config.toml")" = 644
             grep -q '^email = "me@example.com"$' "$XDG_CONFIG_HOME/postal/config.toml"
             grep -q '^\[secrets\]$' "$XDG_CONFIG_HOME/postal/config.toml"
             grep -q '^store = "file"$' "$XDG_CONFIG_HOME/postal/config.toml"
@@ -200,8 +201,7 @@
             fi
             grep -q 'config.toml' bad.out
             grep -q 'colour' bad.out
-            cp ${pkgs.writeText "config.toml" renderedMinimal} "$XDG_CONFIG_HOME/postal/config.toml"
-            chmod 600 "$XDG_CONFIG_HOME/postal/config.toml"
+            ${activate "$TMPDIR/home" minimal}
             if grep -q '^\[secrets\]$' "$XDG_CONFIG_HOME/postal/config.toml"; then
               echo "no secretFile and no store: [secrets] must stay out" >&2; exit 1
             fi

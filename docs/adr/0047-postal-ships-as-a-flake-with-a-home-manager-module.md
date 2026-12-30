@@ -51,12 +51,13 @@ are deliberately not exposed.
 ## Secrets
 
 Secrets are never Nix strings — the store is world-readable. An account's
-`secretFile` (a decrypted sops-nix/agenix path) is copied at activation, after
-`linkGeneration`, to `postal/secrets/<lowercased email>` with `install -Dm600`,
-the file store postal reads when `secrets.store = "file"`
-(`src/account/secret.rs` refuses a mode with group/other bits, which a
-store-symlinked `home.file` would have). Any `secretFile` implies
-`store = "file"`; declaring both a `secretFile` and `store = "keychain"` fails
+`secretFile` (a decrypted sops-nix/agenix path, given as a string so it is
+never copied into the store) is copied at activation, after `linkGeneration`,
+to `postal/secrets/<lowercased email>` with `install -Dm600`, the file store
+postal reads when `secrets.store = "file"` (`src/account/secret.rs` refuses a
+mode with group/other bits, which a store-symlinked `home.file` would have).
+Any `secretFile` implies `store = "file"`; declaring both a `secretFile` and
+`store = "keychain"` fails
 evaluation. The default remains `"keychain"` (Secret Service on Linux), and
 OAuth providers still need one interactive `postal login`, whose refresh
 token lands in the keychain.
@@ -71,17 +72,22 @@ token lands in the keychain.
 ## Runtime writes
 
 Postal rewrites `config.toml` itself (Settings, `postal login`, signature
-edits, and every sign-in of a `provider = "other"` Account), by renaming a new
-file over the old one, which replaces the store symlink `xdg.configFile`
-leaves there. The module sets `force = true` on it, so the next
-`home-manager switch` puts the declared file back over runtime edits instead
-of aborting on a file in the way. The rendered file carries a two-line header
+edits, and every sign-in of a `provider = "other"` Account). Its
+`atomic_file::write` follows a link to replace the file it names, so a store
+symlink from `xdg.configFile` makes every such write fail on the read-only
+store. The module therefore renders the file into the store
+(`programs.postal.configFile`) and its activation entry copies it to
+`postal/config.toml` as a regular `0644` file, after removing whatever was
+there. Postal can write it, and each `home-manager switch` puts the declared
+content back over runtime edits; the rendered file carries a two-line header
 saying so.
 
 ## The check
 
 `checks.<system>.home-manager-module` evaluates `homeManagerConfiguration`
-with a two-account sample, asserts the secret lands at mode `0600`, drops the
-rendered `config.toml` into a scratch `XDG_CONFIG_HOME`, and runs the built
-binary's `postal --json message list` over it — so a module change that
+with a two-account sample and with one that sets no `settings`, runs the
+module's activation entry against a scratch home (over a stale link, as a
+switch from an older generation leaves), asserts a regular `0644`
+`config.toml` and the secret at `0600`, and runs the built binary's
+`postal --json message list` over the result — so a module change that
 postal's parser rejects fails `nix flake check`. CI runs `nix flake check`.
