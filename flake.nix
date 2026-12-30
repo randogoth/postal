@@ -120,7 +120,9 @@
               {
                 email = "me@example.com";
                 provider = "other";
-                secretFile = ./nix/fixtures/secret;
+                # A path string, as a sops-nix secret is: the module never
+                # copies it into the store, so the check makes it in $HOME.
+                secretFile = "/home/postal-check/secret";
                 imap = {
                   host = "imap.example.com";
                   port = 993;
@@ -157,25 +159,31 @@
           };
           rendered = hm.config.xdg.configFile."postal/config.toml".text;
           renderedMinimal = minimal.config.xdg.configFile."postal/config.toml".text;
-          activation = "${hm.config.home.activationPackage}/activate";
+          # Our activation entry alone, run against a scratch home: the full
+          # activate script needs a Nix profile the sandbox does not have.
+          activate = home: hm': pkgs.writeShellScript "postal-activation" ''
+            run() { "$@"; }
+            ${lib.replaceStrings [ "/home/postal-check" ] [ home ] hm'.config.home.activation."postal-secrets".data}
+          '';
         in
         {
           inherit postal;
           # The rendered config.toml must parse with postal's own
           # deny_unknown_fields loader, and the secret must land at 0600.
           home-manager-module = pkgs.runCommand "postal-home-manager-module-check" { } ''
-            grep -q 'install -Dm600' ${activation}
-            grep -q 'postal/secrets/me@example.com' ${activation}
             export HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/home/.config" XDG_CACHE_HOME="$TMPDIR/home/.cache" XDG_STATE_HOME="$TMPDIR/home/.local/state" XDG_DATA_HOME="$TMPDIR/home/.local/share"
-            mkdir -p "$XDG_CONFIG_HOME/postal/secrets"
+            mkdir -p "$HOME"
+            echo postal-flake-check-token > "$HOME/secret"
+            ${activate "$TMPDIR/home" hm}
+            secret="$XDG_CONFIG_HOME/postal/secrets/me@example.com"
+            test "$(stat -c %a "$secret")" = 600
+            cmp "$HOME/secret" "$secret"
             cp ${pkgs.writeText "config.toml" rendered} "$XDG_CONFIG_HOME/postal/config.toml"
             chmod 600 "$XDG_CONFIG_HOME/postal/config.toml"
             grep -q '^email = "me@example.com"$' "$XDG_CONFIG_HOME/postal/config.toml"
             grep -q '^\[secrets\]$' "$XDG_CONFIG_HOME/postal/config.toml"
             grep -q '^store = "file"$' "$XDG_CONFIG_HOME/postal/config.toml"
             grep -q '^\[\[account\]\]$' "$XDG_CONFIG_HOME/postal/config.toml"
-            cp ${./nix/fixtures/secret} "$XDG_CONFIG_HOME/postal/secrets/me@example.com"
-            chmod 600 "$XDG_CONFIG_HOME/postal/secrets/me@example.com"
             # A fresh cache makes `message list` fail — but only after the
             # config parsed, so that failure is the pass condition here.
             if ${postal}/bin/postal --json message list > ok.out 2>&1; then

@@ -319,9 +319,9 @@ in
     home.activation."postal-secrets" = lib.hm.dag.entryAfter [ "linkGeneration" ] (
       lib.concatMapStringsSep "\n"
         (a: ''
-          dest="$HOME/${config.xdg.configHome}/postal/secrets/${lib.toLower a.email}"
-          rm -f "$dest"
-          install -Dm600 ${lib.escapeShellArg (toString a.secretFile)} "$dest"
+          dest="${config.xdg.configHome}/postal/secrets/${lib.toLower a.email}"
+          run rm -f "$dest"
+          run install -Dm600 ${lib.escapeShellArg (toString a.secretFile)} "$dest"
         '')
         (lib.filter (a: a.secretFile != null) cfg.accounts)
     );
